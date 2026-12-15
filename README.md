@@ -43,7 +43,7 @@ flowchart LR
 |---|---|---|
 | Level | One arena from a JSON file with stable ids: 6 static colliders, a player, 24 crates, 2 destructible walls (27 rigid bodies) | More levels, level diff tool |
 | Destruction | A wall hit above its impulse threshold breaks into 12 chunks; chunks sleep or are removed within 10 s | Pre-authored fracture shapes |
-| Determinism | Fixed 60 Hz step, seeded RNG, explicit system order, hashes in stable-id order. The 180 s golden replay (two wall breaks) matches at all 180 checkpoints across 3 runs on Linux x86_64 | Windows hashes are measured in CI, not required. Schedule-shuffle runs |
+| Determinism | Fixed 60 Hz step, seeded RNG, explicit system order, hashes in stable-id order. The 180 s golden replay (two wall breaks) matches at all 180 checkpoints across 3 runs on Linux x86_64. CI also runs that replay under 4 shuffle seeds, in a test build with `bevy/debug` on | Windows hashes are measured in CI, not required |
 | Agent API | `agentd` over stdio: per-agent tokens, read / sim-write / shared-write / build tiers, path jail, hash-chained audit log, offline build/test/verify jobs with no network on Linux, optional shared session with versioned changesets | Leases, `replay.bisect`, `render.screenshot`, async task polling, local HTTP transport |
 | Features | `feat_level`, `feat_player`, `feat_destruction` run in the sim. `feat_pickup` and `feat_door` were added by two agents in parallel and pass their own tests | Wire pickup and door into the level |
 | Game app | Not yet | Windowed app with rendering and input, Windows and Linux builds, Steam Deck check |
