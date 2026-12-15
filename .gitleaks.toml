@@ -1,0 +1,59 @@
+# Security-gate gitleaks baseline. Changes need a security review (CODEOWNERS).
+title = "security-gate baseline"
+
+[extend]
+useDefault = true          # all ~200 built-in gitleaks rules (Stripe, SendGrid, AWS, GitHub, Slack, JWT, private keys...)
+
+# ---- Files that must never be committed, regardless of content ----
+[[rules]]
+id = "forbidden-env-file"
+description = "Real env/secret file committed (.env, .env.local, .env.backup*, *.env). Only .env.example with placeholders is allowed."
+path = '''(?i)(^|/)(\.env(\.[a-z0-9_-]+)?|[a-z0-9_-]+\.env)$'''
+[rules.allowlist]
+paths = ['''(?i)(^|/)\.env\.(example|sample|template)$''']
+
+[[rules]]
+id = "forbidden-key-file"
+description = "Private key / keystore / credential file committed"
+path = '''(?i)(^|/)(id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx|jks|keystore|mobileprovision|p8)|credentials(\.json)?|service[-_]?account.*\.json|\.npmrc|\.pypirc|\.netrc|\.claude-oauth-token|wiki-keys\.env)$'''
+
+# ---- Secrets in prose / examples (e.g. "secret key: sk_live_...") ----
+[[rules]]
+id = "stripe-live-any-context"
+description = "Stripe live secret/restricted key or webhook secret anywhere, incl. docs and .env.example"
+regex = '''\b((sk|rk)_live_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{24,})\b'''
+keywords = ["sk_live_", "rk_live_", "whsec_"]
+
+# ---- PII ----
+[[rules]]
+id = "us-ssn"
+description = "US Social Security Number"
+regex = '''(?i)\b(ssn|social[ _-]?security)[^\n]{0,20}?\b(\d{3}-\d{2}-\d{4})\b'''
+secretGroup = 2
+keywords = ["ssn", "social"]
+
+[[rules]]
+id = "credit-card-pan"
+description = "Possible card PAN (Visa/MC/Amex/Discover)"
+regex = '''\b(4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[ -]?\d{4}[ -]?\d{4}[ -]?\d{2,4}\b'''
+keywords = ["4", "5", "3", "6011"]
+entropy = 3.0
+
+[[rules]]
+id = "db-url-with-password"
+description = "Database URL with embedded password"
+regex = '''(?i)\b(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:\s/@]+:([^@\s]{6,})@'''
+secretGroup = 4
+keywords = ["://"]
+
+[allowlist]
+description = "Global allowlist: lockfiles, vendored build output, obvious placeholders"
+paths = [
+  '''(?i)(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|Cargo\.lock|go\.sum)$''',
+  '''(^|/)node_modules/''',
+  '''(^|/)(\.next|dist|build|\.netlify)/''',
+]
+regexes = [
+  '''(?i)(your[_-]?|example|placeholder|changeme|xxxxx|<[^>]+>|\$\{[^}]+\})''',
+]
+# False positives are added to .gitleaksignore by fingerprint, only with security-review approval in the PR.

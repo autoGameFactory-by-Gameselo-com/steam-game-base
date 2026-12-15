@@ -1,0 +1,154 @@
+# Security gate (CI layer). Required status check: "security-gate / gate".
+# Any finding fails the build. No step ever prints a secret value: every scanner runs in JSON mode
+# and only file, line, rule and a short fingerprint are echoed.
+name: security-gate
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "17 7 * * 1"        # weekly full-history rescan (Mon 07:17 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: security-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  TRUFFLEHOG_VERSION: "3.99.2"
+  SEMGREP_VERSION: "1.181.0"
+  OSV_VERSION: "2.7.0"
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          set -euo pipefail
+          base=https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}
+          f=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -sSfLO "$base/$f"; curl -sSfL "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o sums.txt
+          grep " $f\$" sums.txt | sha256sum -c -
+          tar xzf "$f" gitleaks && sudo mv gitleaks /usr/local/bin/
+      - name: Scan (PR range, or full history on main/schedule)
+        run: |
+          set -uo pipefail
+          cfg=""; [ -f .gitleaks.toml ] && cfg="--config .gitleaks.toml"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="--log-opts=${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else range=""; fi
+          gitleaks git . $cfg $range --redact=100 --no-banner --log-level=error \
+            --report-format json --report-path gl.json --exit-code 0 >/dev/null 2>&1
+          n=$(jq length gl.json)
+          jq -r '.[] | "::error file=\(.File),line=\(.StartLine)::gitleaks \(.RuleID) commit=\(.Commit[0:10]) fp=\(.Fingerprint|@base64|.[0:10])"' gl.json
+          rm -f gl.json
+          [ "$n" -eq 0 ] || { echo "BLOCKED: $n secret finding(s). Do not paste the value anywhere. See SECURITY.md > 'Secret found'."; exit 1; }
+
+  trufflehog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Install trufflehog
+        run: |
+          set -euo pipefail
+          base=https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}
+          f=trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz
+          curl -sSfLO "$base/$f"; curl -sSfL "$base/trufflehog_${TRUFFLEHOG_VERSION}_checksums.txt" -o sums.txt
+          grep " $f\$" sums.txt | sha256sum -c -
+          tar xzf "$f" trufflehog && sudo mv trufflehog /usr/local/bin/
+      - name: Scan, verified secrets only (JSON, redacted)
+        run: |
+          set -uo pipefail
+          since=""; [ "${{ github.event_name }}" = "pull_request" ] && since="--since-commit=${{ github.event.pull_request.base.sha }}"
+          trufflehog git file://. $since --results=verified --json --no-update --fail 2>/dev/null > th.jsonl; rc=$?
+          jq -r 'select(.SourceMetadata) | "::error file=\(.SourceMetadata.Data.Git.file),line=\(.SourceMetadata.Data.Git.line)::trufflehog VERIFIED LIVE \(.DetectorName) commit=\(.SourceMetadata.Data.Git.commit[0:10])"' th.jsonl || true
+          rm -f th.jsonl
+          [ $rc -eq 0 ] || { echo "BLOCKED: verified live credential. Rotate it now, then purge history."; exit 1; }
+
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Semgrep (secrets + OWASP + default), redacted JSON
+        run: |
+          set -uo pipefail
+          pipx install "semgrep==${SEMGREP_VERSION}" >/dev/null 2>&1
+          semgrep scan --metrics=off --quiet --json -o sg.json \
+            --config p/secrets --config p/owasp-top-ten --config p/default \
+            --severity ERROR --severity WARNING >/dev/null 2>&1
+          rc=$?
+          # Fail closed: semgrep exits 0 on a clean run; anything else is a crash or config error.
+          [ "$rc" -eq 0 ] && [ -s sg.json ] || { echo "BLOCKED: semgrep did not complete (exit $rc)."; exit 1; }
+          e=$(jq '[.errors[]? | select(.level == "error")] | length' sg.json)
+          [ "$e" -eq 0 ] || { echo "BLOCKED: semgrep reported $e scan error(s); results are incomplete."; exit 1; }
+          n=$(jq '.results | length' sg.json)
+          jq -r '.results[] | "::error file=\(.path),line=\(.start.line)::semgrep \(.check_id) [\(.extra.severity)]"' sg.json
+          rm -f sg.json
+          [ "$n" -eq 0 ] || { echo "BLOCKED: $n semgrep finding(s)."; exit 1; }
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # GitHub dependency review needs the dependency graph (free on public repos; private repos need GHAS).
+      # Set repo variable HAS_DEPENDENCY_REVIEW=true once that is on.
+      - name: GitHub dependency review
+        if: github.event_name == 'pull_request' && vars.HAS_DEPENDENCY_REVIEW == 'true'
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: low
+          deny-licenses: AGPL-3.0, GPL-3.0
+          comment-summary-in-pr: never
+      - name: OSV-Scanner dependency audit (works on every repo)
+        run: |
+          set -uo pipefail
+          curl -sSfL -o osv https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64 && chmod +x osv
+          ./osv scan source -r --format json . > osv.json 2>/dev/null; rc=$?
+          jq -r '.results[]?.packages[]? | "::error::vuln \(.package.ecosystem) \(.package.name)@\(.package.version): \([.vulnerabilities[].id]|join(","))"' osv.json || true
+          rm -f osv.json
+          # rc 0 = clean, 1 = vulns found, 128 = no lockfiles found (ok)
+          [ $rc -eq 0 ] || [ $rc -eq 128 ] || { echo "BLOCKED: vulnerable dependencies."; exit 1; }
+
+  commit-identity:
+    # Commits carry a named author, never an AI tool's name or a co-author trailer.
+    # Rejects AI-tool authors/committers and Co-authored-by trailers in the PR range.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Check commit authors and trailers
+        run: |
+          set -euo pipefail
+          range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          deny='claude|anthropic|cursor ?agent|cursoragent|@cursor\.com|openai|codex|copilot|kimi|moonshot|grok|gemini|devin'
+          bad=0
+          while IFS=$'\t' read -r sha an ae cn ce; do
+            if printf '%s %s %s %s' "$an" "$ae" "$cn" "$ce" | grep -Eiq "$deny"; then
+              echo "::error::commit ${sha:0:10} author/committer is an AI tool ($an / $cn). Commit via as-agent <BotName>."; bad=1; fi
+            if git log -1 --format=%B "$sha" | grep -Eiq '^co-authored-by:'; then
+              echo "::error::commit ${sha:0:10} has a Co-authored-by trailer. Remove it."; bad=1; fi
+          done < <(git log --format=$'%H\t%an\t%ae\t%cn\t%ce' "$range")
+          [ $bad -eq 0 ] || { echo "BLOCKED: commit identity rule."; exit 1; }
+
+  gate:
+    # The ONE required status check in branch protection.
+    needs: [gitleaks, trufflehog, semgrep, dependencies, commit-identity]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          r='${{ join(needs.*.result, ' ') }}'; echo "results: $r"
+          for x in $r; do [ "$x" = success ] || [ "$x" = skipped ] || { echo "security gate RED"; exit 1; }; done
+          echo "security gate GREEN"
