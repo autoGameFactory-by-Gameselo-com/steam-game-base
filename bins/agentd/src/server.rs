@@ -465,16 +465,17 @@ impl Server {
     }
 
     /// Fixed argument lists only. Runs in a fresh user + network namespace with a scrubbed env (API14).
+    /// `--offline` without `--locked`: a new workspace crate must be able to add itself to Cargo.lock,
+    /// but nothing outside the local registry cache can be fetched. CI still builds with `--locked`.
     fn job(&mut self, kind: &str, root: &Path) -> ToolResult {
         let agent_id = self.agent().map(|a| a.agent_id.clone()).unwrap_or_default();
         let mut argv: Vec<String> = match kind {
-            "build" => vec!["cargo", "build", "--offline", "--locked", "--workspace"],
-            "test" => vec!["cargo", "test", "--offline", "--locked", "--workspace"],
+            "build" => vec!["cargo", "build", "--offline", "--workspace"],
+            "test" => vec!["cargo", "test", "--offline", "--workspace"],
             _ => vec![
                 "cargo",
                 "run",
                 "--offline",
-                "--locked",
                 "--release",
                 "-p",
                 "sim",
