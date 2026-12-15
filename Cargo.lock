@@ -636,6 +636,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "feat_pickup"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "game_core",
+ "physics",
+]
+
+[[package]]
 name = "feat_player"
 version = "0.1.0"
 dependencies = [
