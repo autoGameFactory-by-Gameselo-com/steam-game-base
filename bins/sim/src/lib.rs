@@ -53,6 +53,17 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(seed: u64) -> Self {
+        Self::build(seed, None)
+    }
+
+    /// Same sim with the FixedUpdate system order shuffled by `shuffle_seed`. Test builds only:
+    /// it needs bevy's `debug` feature, which the `shuffle` feature turns on.
+    #[cfg(feature = "shuffle")]
+    pub fn new_shuffled(seed: u64, shuffle_seed: u64) -> Self {
+        Self::build(seed, Some(shuffle_seed))
+    }
+
+    fn build(seed: u64, shuffle_seed: Option<u64>) -> Self {
         let mut app = App::new();
         app.add_plugins((
             CorePlugin { seed },
@@ -61,6 +72,14 @@ impl Sim {
             feat_player::PlayerPlugin,
             feat_destruction::DestructionPlugin,
         ));
+        #[cfg(feature = "shuffle")]
+        app.edit_schedule(FixedUpdate, |s| {
+            let mut settings = s.get_build_settings();
+            settings.shuffle_seed = shuffle_seed;
+            s.set_build_settings(settings);
+        });
+        #[cfg(not(feature = "shuffle"))]
+        let _ = shuffle_seed;
         app.finish();
         app.cleanup();
         app.world_mut().run_schedule(Startup);
@@ -69,6 +88,14 @@ impl Sim {
             inputs: Vec::new(),
             checkpoints: Vec::new(),
         }
+    }
+
+    /// The shuffle seed the FixedUpdate schedule was built with (debug test builds only).
+    #[cfg(feature = "shuffle")]
+    pub fn shuffle_seed(&self) -> Option<u64> {
+        self.app
+            .get_schedule(FixedUpdate)
+            .and_then(|s| s.get_build_settings().shuffle_seed)
     }
 
     pub fn tick(&self) -> u64 {
@@ -279,11 +306,20 @@ pub struct RunReport {
 
 /// Re-runs a replay headless and compares every checkpoint.
 pub fn verify_once(r: &Replay, run: usize) -> RunReport {
+    verify_with(r, run, Sim::new(r.seed))
+}
+
+/// Like [`verify_once`], with the system order shuffled by `shuffle_seed` (debug test builds only).
+#[cfg(feature = "shuffle")]
+pub fn verify_shuffled(r: &Replay, run: usize, shuffle_seed: u64) -> RunReport {
+    verify_with(r, run, Sim::new_shuffled(r.seed, shuffle_seed))
+}
+
+fn verify_with(r: &Replay, run: usize, mut sim: Sim) -> RunReport {
     let mut by_tick: BTreeMap<u64, Vec<Input>> = BTreeMap::new();
     for i in &r.inputs {
         by_tick.entry(i.tick).or_default().push(i.input.clone());
     }
-    let mut sim = Sim::new(r.seed);
     for t in 1..=r.ticks {
         let inputs = by_tick.remove(&t).unwrap_or_default();
         // Applied edits bump the world version exactly as they did live.

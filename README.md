@@ -79,7 +79,7 @@ An intentional physics change bumps `SIM_VERSION` in `crates/core` and re-record
 
 - Tools take relative paths inside the agent's own sandbox. `..`, absolute paths, symlinks and `.git` are refused, and files are opened without following symlinks.
 - `fs.write` is compare-and-swap on the file's SHA-256.
-- `build`, `test` and `replay.verify` each run one fixed cargo command under bubblewrap (`/usr/bin/bwrap`, Linux only), with a scrubbed environment and no network. The job sees only system directories and the toolchain read-only, plus its own worktree, home and target directory; your home folder, Steam config, keyrings, the audit log and other sandboxes are not mounted.
+- `build`, `test` and `replay.verify` each run one fixed cargo command under bubblewrap (`/usr/bin/bwrap`, Linux only), with a scrubbed environment and no network. The job sees only system directories and the toolchain read-only, plus its own worktree, job home and target directory; your home folder, Steam config, keyrings, the audit log and other sandboxes are not mounted.
 - No tool runs a shell string, takes a URL, or can reach release credentials.
 - Every call, rejected ones included, is appended to a hash-chained audit log. If its entry cannot be written, the call fails. `agentd audit-verify <log>` detects an edited or deleted entry.
 - The shared session (`agentd session`) is off unless you start it. It owns one sim as a child process on a pipe and is reached over a private Unix socket. A changeset carries a `base_version`; it applies only at a tick boundary, and the version is re-checked there, so of two writes with the same base exactly one applies and the other gets `version_conflict`. Applied edits go into the session's replay, which verifies afterwards.

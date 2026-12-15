@@ -6,6 +6,13 @@ license.workspace = true
 publish = false
 build = "build.rs"
 
+[features]
+# Debug-only schedule shuffling (AC-API16). Build with: --features shuffle,bevy/debug
+# bevy/debug exposes ScheduleBuildSettings::shuffle_seed. It is passed on the command line, not
+# listed here, because naming it in a manifest adds bevy_render and the graphics stack to Cargo.lock.
+# Never enabled by default or in release builds.
+shuffle = []
+
 [lib]
 path = "src/lib.rs"
 

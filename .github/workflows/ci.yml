@@ -30,6 +30,10 @@ jobs:
         run: tools/check_no_bevy_remote.sh
       - name: Determinism lint (D3)
         run: tools/determinism_lint.sh
+      - name: bevy/debug is off in default builds (API16)
+        run: tools/check_no_bevy_debug.sh
+      - name: Golden replay under 4 shuffle seeds, bevy/debug test build only (API16)
+        run: cargo test --release --locked -p sim --features shuffle,bevy/debug --test shuffle_replay -- --nocapture
       - name: agentd end-to-end over stdio
         run: |
           cargo build --release --locked -p agentd -p sim
