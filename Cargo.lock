@@ -625,6 +625,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "feat_door"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "game_core",
+ "physics",
+]
+
+[[package]]
 name = "feat_level"
 version = "0.1.0"
 dependencies = [
