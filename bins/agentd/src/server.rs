@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::{AgentCfg, Config, Tier};
-use crate::{API_VERSION, MCP_PROTOCOL_VERSION, audit, jail, session, sha256_hex};
+use crate::{API_VERSION, MCP_PROTOCOL_VERSION, audit, jail, sandbox, session, sha256_hex};
 
 type ToolResult = Result<Value, (String, String)>;
 
@@ -244,12 +244,34 @@ impl Server {
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("").to_string();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                let r = self.call(&name, &args, line.len());
+                // Fail closed: no tool runs if its audit entry cannot be written, and a result
+                // whose entry failed to write is withheld.
+                let r = match audit::writable(&self.cfg.audit_log) {
+                    Ok(()) => {
+                        let r = self.call(&name, &args, line.len());
+                        match self.log(&name, &args, &r, line.len(), started) {
+                            Ok(()) => r,
+                            Err(e) => {
+                                eprintln!("agentd: audit append failed: {e}");
+                                Err(err(
+                                    "audit_failed",
+                                    "audit entry not written; result withheld",
+                                ))
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("agentd: audit log not writable: {e}");
+                        Err(err(
+                            "audit_unavailable",
+                            "audit log not writable; call refused",
+                        ))
+                    }
+                };
                 let (ok, body) = match &r {
                     Ok(v) => (true, v.clone()),
                     Err((code, detail)) => (false, json!({"error": code, "detail": detail})),
                 };
-                self.log(&name, &args, &r, line.len(), started);
                 Ok(
                     json!({"content": [{"type": "text", "text": body.to_string()}], "structuredContent": body, "isError": !ok}),
                 )
@@ -268,7 +290,14 @@ impl Server {
         )
     }
 
-    fn log(&self, tool: &str, args: &Value, r: &ToolResult, bytes_in: usize, started: Instant) {
+    fn log(
+        &self,
+        tool: &str,
+        args: &Value,
+        r: &ToolResult,
+        bytes_in: usize,
+        started: Instant,
+    ) -> std::io::Result<()> {
         let mut m = Map::new();
         m.insert(
             "ts_ms".into(),
@@ -327,9 +356,7 @@ impl Server {
             "duration_ms".into(),
             json!(started.elapsed().as_millis() as u64),
         );
-        if let Err(e) = audit::append(&self.cfg.audit_log, m) {
-            eprintln!("agentd: audit append failed: {e}");
-        }
+        audit::append(&self.cfg.audit_log, m).map(|_| ())
     }
 
     fn call(&mut self, name: &str, args: &Value, bytes: usize) -> ToolResult {
@@ -464,7 +491,8 @@ impl Server {
         }
     }
 
-    /// Fixed argument lists only. Runs in a fresh user + network namespace with a scrubbed env (API14).
+    /// Fixed argument lists only. Runs under bubblewrap with no network, an allowlisted
+    /// filesystem (see sandbox.rs) and a scrubbed env (API14).
     /// `--offline` without `--locked`: a new workspace crate must be able to add itself to Cargo.lock,
     /// but nothing outside the local registry cache can be fetched. CI still builds with `--locked`.
     fn job(&mut self, kind: &str, root: &Path) -> ToolResult {
@@ -506,10 +534,22 @@ impl Server {
         let target = self.cfg.state_dir.join("target").join(&agent_id);
         std::fs::create_dir_all(&home).map_err(|e| err("io_error", e.to_string()))?;
         let path = format!("{}:/usr/bin:/bin", self.cfg.toolchain_bin.display());
-        let out = Command::new("/usr/bin/unshare")
-            .args(["--user", "--map-root-user", "--net", "--"])
+        std::fs::create_dir_all(&target).map_err(|e| err("io_error", e.to_string()))?;
+        let root = root
+            .canonicalize()
+            .map_err(|e| err("io_error", e.to_string()))?;
+        let wrap = sandbox::bwrap_args(&sandbox::Spec {
+            root: &root,
+            home: &home,
+            target: &target,
+            toolchain_bin: &self.cfg.toolchain_bin,
+            cargo_home: &self.cfg.cargo_home,
+            rustup_home: &self.cfg.rustup_home,
+        });
+        let out = Command::new(sandbox::BWRAP)
+            .args(&wrap)
             .args(&argv)
-            .current_dir(root)
+            .current_dir(&root)
             .env_clear()
             .env("PATH", path)
             .env("HOME", &home)
@@ -517,6 +557,7 @@ impl Server {
             .env("RUSTUP_HOME", &self.cfg.rustup_home)
             .env("CARGO_TARGET_DIR", &target)
             .env("CARGO_NET_OFFLINE", "true")
+            .env("TMPDIR", "/tmp")
             .output()
             .map_err(|e| err("sandbox_unavailable", e.to_string()))?;
         let text = format!(

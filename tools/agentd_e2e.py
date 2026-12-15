@@ -14,6 +14,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "target", "release")
 results = []
+FAKE_HOME = None
 
 
 def check(name, ok, detail=""):
@@ -22,7 +23,7 @@ def check(name, ok, detail=""):
 
 class Agent:
     def __init__(self, cfg, token):
-        env = {"PATH": "/usr/bin:/bin"}
+        env = {"PATH": "/usr/bin:/bin", "HOME": FAKE_HOME}
         if token is not None:
             env["AGENTD_TOKEN"] = token
         self.p = subprocess.Popen([os.path.join(BIN, "agentd"), "serve", "--config", cfg],
@@ -106,7 +107,34 @@ def write_cfg(path, cfg, mode=0o600):
     os.chmod(path, mode)
 
 
+BUILD_RS = """fn main() {
+    for p in [%s] {
+        match std::fs::read(p) {
+            Ok(_) => println!("cargo:warning=PROBE READ {p}"),
+            Err(_) => println!("cargo:warning=PROBE DENIED {p}"),
+        }
+    }
+}
+"""
+
+
+def sandbox_works():
+    if not os.path.exists("/usr/bin/bwrap"):
+        return False
+    return subprocess.run(["/usr/bin/bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"], capture_output=True).returncode == 0
+
+
 def run(tmp):
+    global FAKE_HOME
+    # A throwaway home with dummy files only. agentd and its jobs see it as HOME.
+    FAKE_HOME = os.path.join(tmp, "home")
+    canary_text = "dummy-canary-" + secrets.token_hex(8)
+    canary = os.path.join(FAKE_HOME, "canary.txt")
+    steam_cfg = os.path.join(FAKE_HOME, ".steam", "steam", "config", "config.vdf")
+    os.makedirs(os.path.dirname(steam_cfg))
+    for f in (canary, steam_cfg):
+        open(f, "w").write(canary_text)
+    cargo = shutil.which("cargo")
     sb = {k: os.path.join(tmp, f"sandbox_{k}") for k in ("a", "b", "r")}
     for d in sb.values():
         os.makedirs(d)
@@ -127,9 +155,9 @@ def run(tmp):
         "audit_log": log,
         "state_dir": os.path.join(tmp, "state"),
         "sim_bin": os.path.join(BIN, "sim"),
-        "toolchain_bin": "/usr/bin",
-        "cargo_home": os.path.join(tmp, "cargo"),
-        "rustup_home": os.path.join(tmp, "rustup"),
+        "toolchain_bin": os.path.dirname(cargo) if cargo else "/usr/bin",
+        "cargo_home": os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo"),
+        "rustup_home": os.environ.get("RUSTUP_HOME") or os.path.expanduser("~/.rustup"),
         "seed": 42,
     }
     cfgp = os.path.join(tmp, "agentd.json")
@@ -189,6 +217,25 @@ def run(tmp):
         check("extra flags to build are refused", a.call("build", {"args": ["--config", "x"]}).get("error") == "invalid_arguments")
         check("extra flags to replay.verify are refused", a.call("replay.verify", {"flags": "--runs 1"}).get("error") == "invalid_arguments")
 
+        # API14: a build job runs a build script that tries to read files outside its sandbox.
+        probes = [canary, steam_cfg, log, cfgp, outside]
+        probe_files = {
+            "Cargo.toml": '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n',
+            "src/lib.rs": "",
+            "build.rs": BUILD_RS % ", ".join(json.dumps(p) for p in probes),
+            "rust-toolchain.toml": open(os.path.join(ROOT, "rust-toolchain.toml")).read(),
+        }
+        for path, content in probe_files.items():
+            a.call("fs.write", {"path": path, "content": content, "expected_sha256": None})
+        job = a.call("build")
+        out = "\n".join(job.get("output_tail", []))
+        denied = sum(f"PROBE DENIED {p}" in out for p in probes)
+        if sandbox_works():
+            check("build job cannot read home, Steam config, audit log or config", canary_text not in json.dumps(job) and "PROBE READ" not in out and denied == len(probes), f"{denied}/{len(probes)} reads denied")
+            check("build job still builds offline in its sandbox", job.get("status") == "completed", job.get("status") or job.get("error"))
+        else:
+            check("build job cannot read home, Steam config, audit log or config", canary_text not in json.dumps(job) and job.get("status") != "completed", "bwrap unavailable here: job refused, nothing read")
+
         # AC-SL4 / AC-API20 / AC-API17: same entity, same base_version.
         a.call("session.step", {"ticks": 30})
         v0 = a.call("session.get", {"sim_id": 3})["version"]
@@ -222,6 +269,20 @@ def run(tmp):
             ag.close()
         coord.terminate()
         coord.wait(timeout=10)
+
+    # Fail closed: with an audit log that cannot be written (a directory, so even root fails),
+    # calls are refused and have no effect.
+    dirlog = os.path.join(tmp, "audit", "isdir")
+    os.makedirs(dirlog)
+    badcfg = os.path.join(tmp, "badlog.json")
+    write_cfg(badcfg, dict(cfg, audit_log=dirlog))
+    x = Agent(badcfg, tok["a"])
+    try:
+        r1 = x.call("rpc.discover")
+        r2 = x.call("fs.write", {"path": "notes/unaudited.txt", "content": "x", "expected_sha256": None})
+    finally:
+        x.close()
+    check("call fails when its audit entry cannot be written", r1.get("error") == "audit_unavailable" and r2.get("error") == "audit_unavailable" and not os.path.exists(os.path.join(sb["a"], "notes", "unaudited.txt")))
 
     r = subprocess.run([os.path.join(BIN, "agentd"), "audit-verify", log], capture_output=True, text=True)
     check("audit chain verifies", r.returncode == 0, r.stdout.strip())

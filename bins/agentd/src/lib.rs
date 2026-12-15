@@ -5,6 +5,7 @@
 pub mod audit;
 pub mod config;
 pub mod jail;
+pub mod sandbox;
 pub mod server;
 pub mod session;
 

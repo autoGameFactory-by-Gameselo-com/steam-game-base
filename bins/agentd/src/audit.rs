@@ -19,15 +19,25 @@ fn entry_hash(prev: &str, body: &Map<String, Value>) -> String {
     sha256_hex(format!("{prev}\n{s}").as_bytes())
 }
 
-/// Appends one entry under an exclusive lock, so several agentd processes can share one log.
-pub fn append(path: &Path, mut body: Map<String, Value>) -> std::io::Result<String> {
-    let mut f = OpenOptions::new()
+fn open(path: &Path) -> std::io::Result<std::fs::File> {
+    OpenOptions::new()
         .read(true)
         .append(true)
         .create(true)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
+        .open(path)
+}
+
+/// Checks the log can be opened for append. Called before a tool runs, so a call is refused
+/// rather than run unaudited.
+pub fn writable(path: &Path) -> std::io::Result<()> {
+    open(path).map(|_| ())
+}
+
+/// Appends one entry under an exclusive lock, so several agentd processes can share one log.
+pub fn append(path: &Path, mut body: Map<String, Value>) -> std::io::Result<String> {
+    let mut f = open(path)?;
     // SAFETY: flock on an fd we own.
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err(std::io::Error::last_os_error());
@@ -106,5 +116,14 @@ mod tests {
         std::fs::write(&p, format!("{}\n{}\n{}\n", lines[0], lines[2], lines[3])).unwrap();
         assert!(verify(&p).is_err());
         std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn unwritable_log_is_an_error() {
+        let d = std::env::temp_dir().join(format!("audit-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(writable(&d).is_err());
+        assert!(append(&d, Map::new()).is_err());
+        std::fs::remove_dir(&d).ok();
     }
 }
