@@ -1,0 +1,53 @@
+# Build, tests, boundary and determinism checks, replay verify, agentd end-to-end.
+# No deploy, no upload, no secrets.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --release --locked
+      - name: Boundary check (B1)
+        run: python3 tools/boundary_check.py
+      - name: No bevy_remote / BRP port (API16)
+        run: tools/check_no_bevy_remote.sh
+      - name: Determinism lint (D3)
+        run: tools/determinism_lint.sh
+      - name: agentd end-to-end over stdio
+        run: |
+          cargo build --release --locked -p agentd -p sim
+          python3 tools/agentd_e2e.py
+
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # Same-platform determinism is required. Cross-platform is measured and reported only (rule D6),
+    # and the golden replay was recorded on Linux x86_64.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Verify golden replays, 3 runs each
+        run: cargo run --release --locked -p sim -- verify --runs 3 tests/replays/arena_180s.replay
