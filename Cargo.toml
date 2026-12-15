@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "bins/*"]
+exclude = ["vendor/rstar"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,3 +25,9 @@ feat_destruction = { path = "crates/feat_destruction" }
 
 [profile.release]
 debug = false
+
+# rstar 0.13.1 (via rapier3d > parry3d) pins heapless 0.8, which has memory-safety advisories
+# (RUSTSEC-2026-0574 to 0582). The vendored copy is unchanged except heapless = "0.9.4".
+# Drop this once a released rstar depends on heapless 0.9.
+[patch.crates-io]
+rstar = { path = "vendor/rstar" }
