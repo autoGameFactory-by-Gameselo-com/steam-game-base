@@ -113,6 +113,12 @@ pub fn keyboard_inputs(keys: &ButtonInput<KeyCode>) -> Vec<Input> {
     out
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct DrawAssets<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+}
+
 fn sync_visuals(
     mut commands: Commands,
     phys: Res<Physics>,
@@ -120,8 +126,7 @@ fn sync_visuals(
     walls: Query<&Body, With<Destructible>>,
     shots: Query<&Body, With<Projectile>>,
     mut visuals: Query<(Entity, &Visual, &mut Transform)>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut draw: DrawAssets,
 ) {
     let player_cols: Vec<ColliderHandle> = players.iter().map(|b| b.col).collect();
     let wall_cols: Vec<ColliderHandle> = walls.iter().map(|b| b.col).collect();
@@ -145,7 +150,7 @@ fn sync_visuals(
             *existing = transform;
             continue;
         }
-        let Some(mesh) = mesh_for(collider.shape(), &mut meshes) else {
+        let Some(mesh) = mesh_for(collider.shape(), &mut draw.meshes) else {
             continue;
         };
         let color = if player_cols.contains(&handle) {
@@ -159,7 +164,7 @@ fn sync_visuals(
         };
         commands.spawn((
             Mesh3d(mesh),
-            MeshMaterial3d(materials.add(StandardMaterial {
+            MeshMaterial3d(draw.materials.add(StandardMaterial {
                 base_color: color,
                 perceptual_roughness: 0.8,
                 ..default()
