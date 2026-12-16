@@ -1,0 +1,11 @@
+[package]
+name = "feat_pickup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bevy = { workspace = true }
+game_core = { workspace = true }
+physics = { workspace = true }

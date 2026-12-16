@@ -1,0 +1,13 @@
+[package]
+name = "feat_level"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bevy = { workspace = true }
+game_core = { workspace = true }
+physics = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

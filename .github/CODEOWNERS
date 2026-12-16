@@ -1,0 +1,14 @@
+# Every path needs a maintainer review. core and physics change what every feature sees (rule B4).
+*                           @Tarzelf
+/crates/core/               @Tarzelf
+/crates/physics/            @Tarzelf
+/bins/agentd/               @Tarzelf
+/tests/replays/             @Tarzelf
+
+# Security-critical paths
+/.github/                   @Tarzelf
+/.gitleaks.toml             @Tarzelf
+/.pre-commit-config.yaml    @Tarzelf
+/SECURITY.md                @Tarzelf
+/rust-toolchain.toml        @Tarzelf
+/Cargo.lock                 @Tarzelf
