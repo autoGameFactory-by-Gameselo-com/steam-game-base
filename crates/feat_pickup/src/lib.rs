@@ -64,10 +64,24 @@ mod tests {
             RigidBodyBuilder::fixed().translation(Vector::new(0.0, 0.0, 0.0)),
             ColliderBuilder::ball(0.5),
         );
-        let ids: Vec<SimId> = (0..3).map(|_| w.resource_mut::<NextSimId>().alloc()).collect();
+        let ids: Vec<SimId> = (0..3)
+            .map(|_| w.resource_mut::<NextSimId>().alloc())
+            .collect();
         w.spawn((ids[0], Body { rb, col }, Player));
-        w.spawn((ids[1], Pickup { pos: [1.0, 0.0, 0.0], radius: 2.0 }));
-        w.spawn((ids[2], Pickup { pos: [10.0, 0.0, 0.0], radius: 2.0 }));
+        w.spawn((
+            ids[1],
+            Pickup {
+                pos: [1.0, 0.0, 0.0],
+                radius: 2.0,
+            },
+        ));
+        w.spawn((
+            ids[2],
+            Pickup {
+                pos: [10.0, 0.0, 0.0],
+                radius: 2.0,
+            },
+        ));
         w.resource_mut::<Tick>().0 = 1;
         w.run_schedule(FixedUpdate);
         assert_eq!(w.resource::<Collected>().0, vec![(1, ids[1].0)]);
