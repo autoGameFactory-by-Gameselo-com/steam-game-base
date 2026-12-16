@@ -1,0 +1,16 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bevy = { workspace = true, features = ["default_app", "3d_bevy_render", "scene", "bevy_winit", "x11", "std", "multi_threaded"] }
+game_core = { workspace = true }
+physics = { workspace = true }
+feat_level = { workspace = true }
+feat_player = { workspace = true }
+feat_destruction = { workspace = true }
+
+bevy_render = { version = "=0.20.1", default-features = false, features = ["gles"] }

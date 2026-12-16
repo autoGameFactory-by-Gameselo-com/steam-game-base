@@ -24,7 +24,15 @@ cargo run --release -p sim -- record --seed 42 --seconds 180 --out my_run.replay
 
 1. Build everything.
 2. Run the headless replay check: replays the 3-minute golden run 3 times and compares a state hash every second (every 60 ticks).
-3. Run the level headless with scripted play and record it. There is no game window yet.
+3. Run the level headless with scripted play and record it.
+
+Open the physics level in a window:
+
+```sh
+cargo run -p app
+```
+
+WASD or arrow keys move the player. Space jumps. F fires.
 
 ## How it fits
 
@@ -46,7 +54,7 @@ flowchart LR
 | Determinism | Fixed 60 Hz step, seeded RNG, explicit system order, hashes in stable-id order. The 180 s golden replay (two wall breaks) matches at all 180 checkpoints across 3 runs on Linux x86_64. CI also runs that replay under 4 shuffle seeds, in a test build with `bevy/debug` on | Windows hashes are measured in CI, not required |
 | Agent API | `agentd` over stdio: per-agent tokens, read / sim-write / shared-write / build tiers, path jail, hash-chained audit log, offline build/test/verify jobs with no network on Linux, optional shared session with versioned changesets | Leases, `replay.bisect`, `render.screenshot`, async task polling, local HTTP transport |
 | Features | `feat_level`, `feat_player`, `feat_destruction` run in the sim. `feat_pickup` and `feat_door` were added by two agents in parallel and pass their own tests | Wire pickup and door into the level |
-| Game app | Not yet | Windowed app with rendering and input, Windows and Linux builds, Steam Deck check |
+| Game app | `cargo run -p app` opens the arena in a window. WASD or arrows move the player, Space jumps, F fires. Checked on Linux with software OpenGL, and the window stayed open on macOS with Metal | Windows run, Steam Deck check |
 | Steam | Nothing Steam-related is in the repo | A `steam` crate behind a feature flag and a gated upload to a beta branch |
 
 ## Replays

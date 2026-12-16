@@ -31,3 +31,4 @@ debug = false
 # Drop this once a released rstar depends on heapless 0.9.
 [patch.crates-io]
 rstar = { path = "vendor/rstar" }
+wgpu-hal = { path = "vendor/wgpu-hal" }
