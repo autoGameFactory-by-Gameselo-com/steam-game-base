@@ -53,7 +53,7 @@ struct FollowCam;
 fn setup_view(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(0.0, 14.0, -28.0).looking_at(Vec3::new(0.0, 1.0, -12.0), Vec3::Y),
+        Transform::from_xyz(0.0, 17.0, -36.0).looking_at(Vec3::new(0.0, 1.0, -12.0), Vec3::Y),
         FollowCam,
     ));
     commands.spawn((
@@ -207,7 +207,7 @@ fn follow_player(
     let p = rb.translation();
     let target = Vec3::new(p.x, p.y, p.z);
     for mut transform in &mut cam {
-        let desired = target + Vec3::new(0.0, 12.0, -16.0);
+        let desired = target + Vec3::new(0.0, 16.0, -24.0);
         transform.translation = transform.translation.lerp(desired, 0.08);
         transform.look_at(target, Vec3::Y);
     }
