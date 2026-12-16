@@ -53,7 +53,7 @@ struct FollowCam;
 fn setup_view(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(0.0, 14.0, 22.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y),
+        Transform::from_xyz(0.0, 14.0, -28.0).looking_at(Vec3::new(0.0, 1.0, -12.0), Vec3::Y),
         FollowCam,
     ));
     commands.spawn((
@@ -86,10 +86,10 @@ pub fn keyboard_inputs(keys: &ButtonInput<KeyCode>) -> Vec<Input> {
         x += 1.0;
     }
     if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        z -= 1.0;
+        z += 1.0;
     }
     if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        z += 1.0;
+        z -= 1.0;
     }
     let mut out = Vec::new();
     if x != 0.0 || z != 0.0 {
@@ -207,7 +207,7 @@ fn follow_player(
     let p = rb.translation();
     let target = Vec3::new(p.x, p.y, p.z);
     for mut transform in &mut cam {
-        let desired = target + Vec3::new(0.0, 12.0, 16.0);
+        let desired = target + Vec3::new(0.0, 12.0, -16.0);
         transform.translation = transform.translation.lerp(desired, 0.08);
         transform.look_at(target, Vec3::Y);
     }
@@ -223,7 +223,7 @@ mod tests {
         keys.press(KeyCode::KeyW);
         keys.press(KeyCode::Space);
         let inputs = keyboard_inputs(&keys);
-        assert!(matches!(inputs[0], Input::Move { x, z } if x == 0.0 && z == -1.0));
+        assert!(matches!(inputs[0], Input::Move { x, z } if x == 0.0 && z == 1.0));
         assert!(inputs.contains(&Input::Jump));
     }
 
@@ -232,5 +232,16 @@ mod tests {
         let keys = ButtonInput::<KeyCode>::default();
         let inputs = keyboard_inputs(&keys);
         assert_eq!(inputs, vec![Input::Move { x: 0.0, z: 0.0 }]);
+    }
+
+    #[test]
+    fn f_fires_the_way_w_moves() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::KeyF);
+        let inputs = keyboard_inputs(&keys);
+        assert!(inputs.iter().any(|input| matches!(
+            input,
+            Input::Fire { dir, .. } if dir[2] > 0.0
+        )));
     }
 }
