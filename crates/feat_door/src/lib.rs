@@ -25,7 +25,8 @@ fn operate_doors(
 ) {
     let Ok(pb) = player.single() else { return };
     let p = phys.0.bodies[pb.rb].translation();
-    let mut list: Vec<(SimId, Body, Mut<Door>)> = doors.iter_mut().map(|(i, b, d)| (*i, *b, d)).collect();
+    let mut list: Vec<(SimId, Body, Mut<Door>)> =
+        doors.iter_mut().map(|(i, b, d)| (*i, *b, d)).collect();
     list.sort_by_key(|x| x.0);
     for (_, b, mut door) in list {
         let t = phys.0.bodies[b.rb].translation();
@@ -60,11 +61,19 @@ mod tests {
         let a = w.resource_mut::<NextSimId>().alloc();
         let d = w.resource_mut::<NextSimId>().alloc();
         w.spawn((a, Body { rb: prb, col: pcol }, Player));
-        w.spawn((d, Body { rb: drb, col: dcol }, Door { radius: 2.0, open: false }));
+        w.spawn((
+            d,
+            Body { rb: drb, col: dcol },
+            Door {
+                radius: 2.0,
+                open: false,
+            },
+        ));
         w.resource_mut::<Tick>().0 = 1;
         w.run_schedule(FixedUpdate);
         assert!(!w.resource::<Physics>().0.colliders[dcol].is_enabled());
-        w.resource_mut::<Physics>().0.bodies[prb].set_translation(Vector::new(20.0, 0.0, 0.0), true);
+        w.resource_mut::<Physics>().0.bodies[prb]
+            .set_translation(Vector::new(20.0, 0.0, 0.0), true);
         w.run_schedule(FixedUpdate);
         assert!(w.resource::<Physics>().0.colliders[dcol].is_enabled());
     }
