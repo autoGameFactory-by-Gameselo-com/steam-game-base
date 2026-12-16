@@ -4,9 +4,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use game_core::{
-    CorePlugin, Destructible, Input, Player, Projectile, SimSet, Tick, TickInputs,
-};
+use game_core::{CorePlugin, Destructible, Input, Player, Projectile, SimSet, Tick, TickInputs};
 use physics::rapier3d::prelude::{ColliderHandle, Shape};
 use physics::{Body, Physics, PhysicsPlugin};
 
@@ -69,7 +67,11 @@ fn setup_view(mut commands: Commands) {
 }
 
 /// Advance the sim tick and copy held keys into this tick's inputs.
-fn drive_tick(keys: Res<ButtonInput<KeyCode>>, mut tick: ResMut<Tick>, mut inputs: ResMut<TickInputs>) {
+fn drive_tick(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut tick: ResMut<Tick>,
+    mut inputs: ResMut<TickInputs>,
+) {
     tick.0 += 1;
     inputs.0 = keyboard_inputs(&keys);
 }
@@ -92,7 +94,10 @@ pub fn keyboard_inputs(keys: &ButtonInput<KeyCode>) -> Vec<Input> {
     let mut out = Vec::new();
     if x != 0.0 || z != 0.0 {
         let len = (x * x + z * z).sqrt();
-        out.push(Input::Move { x: x / len, z: z / len });
+        out.push(Input::Move {
+            x: x / len,
+            z: z / len,
+        });
     } else {
         out.push(Input::Move { x: 0.0, z: 0.0 });
     }
@@ -191,7 +196,9 @@ fn follow_player(
     mut cam: Query<&mut Transform, With<FollowCam>>,
 ) {
     let Ok(body) = player.single() else { return };
-    let Some(rb) = phys.0.bodies.get(body.rb) else { return };
+    let Some(rb) = phys.0.bodies.get(body.rb) else {
+        return;
+    };
     let p = rb.translation();
     let target = Vec3::new(p.x, p.y, p.z);
     for mut transform in &mut cam {
